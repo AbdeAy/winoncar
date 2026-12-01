@@ -535,10 +535,20 @@
       initDocPreviewModal();
     });
 
+    // Normalise les chemins d'images (data:image/..., URLs absolues, ou chemins relatifs D1)
+    function normalizeLandingImg(url) {
+      const raw = String(url || '').trim();
+      if (!raw) return 'assets/cars/dacia-sandero-stepway.jpg';
+      if (/^(data:image\/|https?:\/\/|blob:|\/)/i.test(raw)) return raw;
+      if (raw.startsWith('../')) return raw.replace(/^(\.\.\/)+/, '');
+      if (raw.startsWith('./')) return raw.slice(2);
+      return raw;
+    }
+
     // --- CHARGEMENT DYNAMIQUE DU CATALOGUE DEPUIS CLOUDFLARE D1 ---
     async function loadVehiclesFromAPI() {
       try {
-        const res = await fetch('/api/vehicles');
+        const res = await fetch('/api/vehicles', { cache: 'no-store' });
         if (!res.ok) return;
         const data = await res.json();
         if (data && data.success && Array.isArray(data.vehicles) && data.vehicles.length > 0) {
@@ -549,7 +559,7 @@
             categoryLabel: v.categoryLabel || v.category,
             priceMAD: Number(v.priceMad || v.priceMAD || 0),
             badge: v.badge || '',
-            image: v.imageUrl || v.image || 'assets/cars/dacia-sandero-stepway.jpg',
+            image: normalizeLandingImg(v.imageUrl || v.image_url || v.img || v.image),
             specs: {
               gearbox: v.gearbox || 'Manuelle',
               fuel: v.fuel || 'Diesel',
@@ -580,7 +590,7 @@
           // Rafraîchir l'affichage selon le filtre de catégorie actif
           const activeFilterBtn = document.querySelector('#categoryFilterContainer .filter-btn.active');
           const currentCategory = activeFilterBtn ? activeFilterBtn.getAttribute('data-category') : 'all';
-          renderCarCatalog(currentCategory || 'all');
+          renderCarCatalog(currentCategory || 'all', { resetPage: false });
 
           // Recalcul immédiat du devis
           updateBookingCalculation();
@@ -608,18 +618,14 @@
     }
 
     // --- 4. RENDER CATALOG GRID ---
-    function renderCarCatalog(categoryFilter = 'all') {
+    function renderCarCatalog(categoryFilter = 'all', { resetPage = true } = {}) {
       const grid = document.getElementById('carCatalogGrid');
       if (!grid) return;
       grid.innerHTML = '';
 
       const t = (typeof WINON_TRANSLATIONS !== 'undefined' && WINON_TRANSLATIONS[currentLang]) ? WINON_TRANSLATIONS[currentLang] : {};
 
-      const filteredCars = categoryFilter === 'all' 
-        ? CARS_DATABASE 
-        : CARS_DATABASE.filter(c => c.category === categoryFilter);
-
-      vehicleSliderPage = 0;
+      if (resetPage) vehicleSliderPage = 0;
       const searchTerm = (currentCarSearch || '').trim().toLowerCase();
       const catList = CARS_DATABASE.filter(c => {
         const catOk = (categoryFilter === 'all') ? true
@@ -656,7 +662,6 @@
           <!-- Image & Badge Container -->
           <div class="relative h-52 overflow-hidden bg-slate-100">
             <img src="${car.image}" alt="${car.name}" 
-                 loading="lazy"
                  onerror="this.onerror=null; this.src='assets/cars/dacia-sandero-stepway.jpg';"
                  class="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500">
             <div class="absolute top-3 left-3 flex flex-wrap gap-1">
@@ -1782,10 +1787,18 @@ Je souhaite réserver le véhicule suivant :
       });
     }
 
-    // --- 4b. VEHICLE SLIDER (homepage #flotte: 3 cards/view with arrows, dots, search) ---
+    // --- 4b. VEHICLE SLIDER (homepage #flotte: 3 cards/view with arrows, dots, search, autoplay & RTL) ---
     let currentCarSearch = '';
     let vehicleSliderPage = 0;
+    const VEHICLE_AUTOPLAY_MS = 3800;
+    let vehicleAutoplayTimer = null;
+    let vehicleAutoplayHoverPaused = false;
+    let vehicleAutoplayTouchPaused = false;
+    let vehicleAutoplayFocusPaused = false;
 
+    function isSliderRtl() {
+      return document.documentElement.dir === 'rtl' || currentLang === 'ar';
+    }
     function vehicleSlidesPerView() {
       const w = window.innerWidth;
       return w >= 1024 ? 3 : (w >= 768 ? 2 : 1);
@@ -1797,16 +1810,23 @@ Je souhaite réserver le véhicule suivant :
     }
     function applyVehicleSlider() {
       const track = document.getElementById('carCatalogGrid');
+      const vp = document.getElementById('carSliderViewport');
       if (!track) return;
+      if (vp && vp.scrollLeft !== 0) vp.scrollLeft = 0;
       const pages = vehicleSliderPages();
-      if (vehicleSliderPage > pages - 1) vehicleSliderPage = pages - 1;
-      if (vehicleSliderPage < 0) vehicleSliderPage = 0;
-      track.style.transform = 'translateX(-' + (vehicleSliderPage * 100) + '%)';
+      if (pages <= 1) {
+        vehicleSliderPage = 0;
+      } else {
+        vehicleSliderPage = ((vehicleSliderPage % pages) + pages) % pages;
+      }
+      const offsetPct = vehicleSliderPage * 100;
+      const tx = isSliderRtl() ? offsetPct : -offsetPct;
+      track.style.transform = `translate3d(${tx}%, 0, 0)`;
       const prev = document.getElementById('carSliderPrev');
       const next = document.getElementById('carSliderNext');
       const multi = pages > 1;
-      if (prev) { prev.disabled = vehicleSliderPage <= 0; prev.style.visibility = multi ? 'visible' : 'hidden'; }
-      if (next) { next.disabled = vehicleSliderPage >= pages - 1; next.style.visibility = multi ? 'visible' : 'hidden'; }
+      if (prev) { prev.disabled = !multi; prev.style.visibility = multi ? 'visible' : 'hidden'; }
+      if (next) { next.disabled = !multi; next.style.visibility = multi ? 'visible' : 'hidden'; }
       const dots = document.getElementById('carSliderDots');
       if (dots) dots.style.display = multi ? 'flex' : 'none';
     }
@@ -1820,13 +1840,60 @@ Je souhaite réserver le véhicule suivant :
         b.type = 'button';
         b.className = 'v-dot' + (i === vehicleSliderPage ? ' active' : '');
         b.setAttribute('aria-label', 'Page ' + (i + 1));
-        b.addEventListener('click', () => { vehicleSliderPage = i; applyVehicleSlider(); renderVehicleSliderDots(); });
+        b.addEventListener('click', () => {
+          vehicleSliderPage = i;
+          applyVehicleSlider();
+          renderVehicleSliderDots();
+          restartVehicleAutoplay();
+        });
         dots.appendChild(b);
       }
     }
-    function refreshVehicleSlider() { applyVehicleSlider(); renderVehicleSliderDots(); }
-    function vehicleSliderNext() { vehicleSliderPage++; applyVehicleSlider(); renderVehicleSliderDots(); }
-    function vehicleSliderPrev() { vehicleSliderPage--; applyVehicleSlider(); renderVehicleSliderDots(); }
+    function stopVehicleAutoplay() {
+      if (vehicleAutoplayTimer !== null) {
+        clearInterval(vehicleAutoplayTimer);
+        vehicleAutoplayTimer = null;
+      }
+    }
+    function startVehicleAutoplay() {
+      stopVehicleAutoplay();
+      if (vehicleAutoplayHoverPaused || vehicleAutoplayTouchPaused || vehicleAutoplayFocusPaused || document.hidden) return;
+      if (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+      if (vehicleSliderPages() <= 1) return;
+      vehicleAutoplayTimer = setInterval(() => {
+        if (vehicleAutoplayHoverPaused || vehicleAutoplayTouchPaused || vehicleAutoplayFocusPaused || document.hidden) return;
+        const pages = vehicleSliderPages();
+        if (pages <= 1) return;
+        vehicleSliderPage = (vehicleSliderPage + 1) % pages;
+        applyVehicleSlider();
+        renderVehicleSliderDots();
+      }, VEHICLE_AUTOPLAY_MS);
+    }
+    function restartVehicleAutoplay() {
+      stopVehicleAutoplay();
+      startVehicleAutoplay();
+    }
+    function refreshVehicleSlider() {
+      applyVehicleSlider();
+      renderVehicleSliderDots();
+      restartVehicleAutoplay();
+    }
+    function vehicleSliderNext(fromUser = true) {
+      const pages = vehicleSliderPages();
+      if (pages <= 1) return;
+      vehicleSliderPage = (vehicleSliderPage + 1) % pages;
+      applyVehicleSlider();
+      renderVehicleSliderDots();
+      if (fromUser) restartVehicleAutoplay();
+    }
+    function vehicleSliderPrev(fromUser = true) {
+      const pages = vehicleSliderPages();
+      if (pages <= 1) return;
+      vehicleSliderPage = (vehicleSliderPage - 1 + pages) % pages;
+      applyVehicleSlider();
+      renderVehicleSliderDots();
+      if (fromUser) restartVehicleAutoplay();
+    }
     function resetVehicleFilters() {
       currentCarSearch = '';
       const s = document.getElementById('carSearch'); if (s) s.value = '';
@@ -1837,8 +1904,8 @@ Je souhaite réserver le véhicule suivant :
     function setupVehicleSlider() {
       const prev = document.getElementById('carSliderPrev');
       const next = document.getElementById('carSliderNext');
-      if (prev) prev.addEventListener('click', vehicleSliderPrev);
-      if (next) next.addEventListener('click', vehicleSliderNext);
+      if (prev) prev.addEventListener('click', () => vehicleSliderPrev(true));
+      if (next) next.addEventListener('click', () => vehicleSliderNext(true));
       const search = document.getElementById('carSearch');
       if (search) search.addEventListener('input', () => {
         currentCarSearch = search.value;
@@ -1846,17 +1913,72 @@ Je souhaite réserver le véhicule suivant :
         renderCarCatalog(currentCategoryFilter || 'all');
       });
       const vp = document.getElementById('carSliderViewport');
-      if (vp) {
-        let sx = 0, dx = 0, active = false;
-        vp.addEventListener('touchstart', e => { active = true; sx = e.touches[0].clientX; dx = 0; }, { passive: true });
-        vp.addEventListener('touchmove', e => { if (active) dx = e.touches[0].clientX - sx; }, { passive: true });
-        vp.addEventListener('touchend', () => { if (active) { if (Math.abs(dx) > 40) { if (dx < 0) { vehicleSliderNext(); } else { vehicleSliderPrev(); } } active = false; } });
-        vp.addEventListener('keydown', e => {
-          if (e.key === 'ArrowRight') { e.preventDefault(); vehicleSliderNext(); }
-          else if (e.key === 'ArrowLeft') { e.preventDefault(); vehicleSliderPrev(); }
+      const wrapper = vp ? (vp.parentElement || vp) : null;
+      if (wrapper) {
+        wrapper.addEventListener('mouseenter', () => {
+          vehicleAutoplayHoverPaused = true;
+          stopVehicleAutoplay();
+        });
+        wrapper.addEventListener('mouseleave', () => {
+          vehicleAutoplayHoverPaused = false;
+          restartVehicleAutoplay();
+        });
+        wrapper.addEventListener('focusin', () => {
+          vehicleAutoplayFocusPaused = true;
+          stopVehicleAutoplay();
+        });
+        wrapper.addEventListener('focusout', (e) => {
+          if (!wrapper.contains(e.relatedTarget)) {
+            vehicleAutoplayFocusPaused = false;
+            restartVehicleAutoplay();
+          }
         });
       }
+      if (vp) {
+        let sx = 0, dx = 0, active = false;
+        vp.addEventListener('touchstart', e => {
+          active = true;
+          sx = e.touches[0].clientX;
+          dx = 0;
+          vehicleAutoplayTouchPaused = true;
+          stopVehicleAutoplay();
+        }, { passive: true });
+        vp.addEventListener('touchmove', e => {
+          if (active) dx = e.touches[0].clientX - sx;
+        }, { passive: true });
+        const finishTouch = () => {
+          if (active) {
+            if (Math.abs(dx) > 40) {
+              if (isSliderRtl()) {
+                if (dx > 0) vehicleSliderNext(true); else vehicleSliderPrev(true);
+              } else {
+                if (dx < 0) vehicleSliderNext(true); else vehicleSliderPrev(true);
+              }
+            }
+            active = false;
+          }
+          vehicleAutoplayTouchPaused = false;
+          restartVehicleAutoplay();
+        };
+        vp.addEventListener('touchend', finishTouch, { passive: true });
+        vp.addEventListener('touchcancel', finishTouch, { passive: true });
+        vp.addEventListener('keydown', e => {
+          const rtl = isSliderRtl();
+          if (e.key === 'ArrowRight') {
+            e.preventDefault();
+            if (rtl) vehicleSliderPrev(true); else vehicleSliderNext(true);
+          } else if (e.key === 'ArrowLeft') {
+            e.preventDefault();
+            if (rtl) vehicleSliderNext(true); else vehicleSliderPrev(true);
+          }
+        });
+      }
+      document.addEventListener('visibilitychange', () => {
+        if (document.hidden) stopVehicleAutoplay();
+        else startVehicleAutoplay();
+      });
       let rt; window.addEventListener('resize', () => { clearTimeout(rt); rt = setTimeout(refreshVehicleSlider, 150); });
+      startVehicleAutoplay();
     }
     // Visual vehicle selection cards for reservation step 2 (drives the hidden #carSelect).
     function renderVehicleSelectCards() {

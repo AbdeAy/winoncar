@@ -84,6 +84,7 @@ html[dir="rtl"] a[href^="tel:"] {
   text-align: right;
 }
     html[dir="rtl"] .fa-arrow-right,
+    html[dir="rtl"] .fa-chevron-left,
     html[dir="rtl"] .fa-chevron-right,
     html[dir="rtl"] .fa-arrow-right-from-bracket,
     html[dir="rtl"] .fa-arrow-right-to-bracket {

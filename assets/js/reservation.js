@@ -123,9 +123,11 @@
   // Car image URLs from the API are root-relative ("assets/cars/x.jpg").
   // This page lives in /reservation/, so prefix with ../ when needed.
   function normalizeImg(url) {
-    if (!url) return '../assets/cars/dacia-sandero-stepway.jpg';
-    if (/^https?:\/\//.test(url) || url.startsWith('/') || url.startsWith('../')) return url;
-    return '../' + url;
+    const raw = String(url || '').trim();
+    if (!raw) return '../assets/cars/dacia-sandero-stepway.jpg';
+    if (/^(data:image\/|https?:\/\/|blob:|\/|\.\.\/)/i.test(raw)) return raw;
+    if (raw.startsWith('./')) return '../' + raw.slice(2);
+    return '../' + raw;
   }
 
   // Build the exact POST /api/reservations payload.
@@ -407,7 +409,7 @@
         priceMAD: Number(v.priceMad || v.priceMAD || 0),
         categoryLabel: v.categoryLabel || v.category || '',
         badge: v.badge || '',
-        image: normalizeImg(v.imageUrl || v.image),
+        image: normalizeImg(v.imageUrl || v.image_url || v.img || v.image),
         seats: v.seats || '5 Places', bags: v.bags || '2 Valises',
         gearbox: v.gearbox || 'Manuelle', fuel: v.fuel || 'Diesel', ac: v.ac || 'Climatisation',
         availability: v.availability || 'disponible'

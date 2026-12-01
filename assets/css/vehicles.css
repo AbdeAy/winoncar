@@ -2,10 +2,15 @@
    Shared by index.html (#flotte slider) and vehicles/index.html (fleet grid). */
 
 /* --- Slider track & slides --- */
-.v-track { display: flex; transition: transform .4s ease; will-change: transform; }
-.v-slide { flex: 0 0 100%; padding: 0 .6rem; box-sizing: border-box; }
-@media (min-width: 768px) { .v-slide { flex-basis: 50%; } }
-@media (min-width: 1024px) { .v-slide { flex-basis: 33.3333%; } }
+.v-track {
+  display: flex;
+  width: 100%;
+  transition: transform .5s cubic-bezier(0.22, 1, 0.36, 1);
+  will-change: transform;
+}
+.v-slide { flex: 0 0 100%; max-width: 100%; padding: 0 .6rem; box-sizing: border-box; }
+@media (min-width: 768px) { .v-slide { flex: 0 0 50%; max-width: 50%; } }
+@media (min-width: 1024px) { .v-slide { flex: 0 0 33.3333%; max-width: 33.3333%; } }
 .v-slide > div { height: 100%; }
 
 /* --- Slider arrows --- */
@@ -43,10 +48,14 @@
 .v-navbtn--side { position: absolute; top: 50%; transform: translateY(-50%); z-index: 10; }
 .v-navbtn--prev { left: -0.5rem; }
 .v-navbtn--next { right: -0.5rem; }
+html[dir="rtl"] .v-navbtn--prev { left: auto; right: -0.5rem; }
+html[dir="rtl"] .v-navbtn--next { right: auto; left: -0.5rem; }
 .v-navbtn--side:active { transform: translateY(-50%) scale(0.94); }
 @media (min-width: 1280px) {
   .v-navbtn--prev { left: -1.25rem; }
   .v-navbtn--next { right: -1.25rem; }
+  html[dir="rtl"] .v-navbtn--prev { left: auto; right: -1.25rem; }
+  html[dir="rtl"] .v-navbtn--next { right: auto; left: -1.25rem; }
 }
 @media (prefers-reduced-motion: reduce) {
   .v-navbtn--side:active { transform: translateY(-50%); }

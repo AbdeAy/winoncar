@@ -15,9 +15,11 @@
   // Image URLs from the API are root-relative ("assets/cars/x.jpg"); this page
   // lives in /vehicles/, so prefix with ../ when needed.
   function normalizeImg(url) {
-    if (!url) return '../assets/cars/dacia-sandero-stepway.jpg';
-    if (/^https?:\/\//.test(url) || url.startsWith('/') || url.startsWith('../')) return url;
-    return '../' + url;
+    const raw = String(url || '').trim();
+    if (!raw) return '../assets/cars/dacia-sandero-stepway.jpg';
+    if (/^(data:image\/|https?:\/\/|blob:|\/|\.\.\/)/i.test(raw)) return raw;
+    if (raw.startsWith('./')) return '../' + raw.slice(2);
+    return '../' + raw;
   }
   function esc(s) {
     return String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -73,7 +75,7 @@
         id: String(v.id), name: v.name || 'Véhicule',
         category: v.category || '', categoryLabel: v.categoryLabel || v.category || '',
         priceMAD: Number(v.priceMad || v.priceMAD || 0),
-        badge: v.badge || '', image: normalizeImg(v.imageUrl || v.image),
+        badge: v.badge || '', image: normalizeImg(v.imageUrl || v.image_url || v.img || v.image),
         gearbox: v.gearbox || 'Manuelle', fuel: v.fuel || 'Diesel',
         seats: v.seats || '5 Places', bags: v.bags || '2 Valises', ac: v.ac || 'Climatisation',
         description: v.description || '', availability: v.availability || 'disponible'
